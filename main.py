@@ -612,9 +612,6 @@ def add_event(
     if not current_user:
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
-    if current_user.username == 'lena' and "assenza" not in tipologia.lower() and "ferie" not in tipologia.lower() and "malattia" not in tipologia.lower():
-        tipologia = "Assenza / Ferie"
-
     dt_start = datetime.strptime(start_time, "%Y-%m-%dT%H:%M")
     dt_end = datetime.strptime(end_time, "%Y-%m-%dT%H:%M") if end_time else dt_start
 
@@ -686,9 +683,6 @@ def edit_event(
 
     if current_user.role != 'admin' and current_user.username != 'admin' and event.user_id != current_user.id:
         return RedirectResponse(url="/?error_msg=Non+autorizzato+alla+modifica", status_code=status.HTTP_303_SEE_OTHER)
-
-    if current_user.username == 'lena':
-        tipologia = "Assenza / Ferie"
 
     dt_start = datetime.strptime(start_time, "%Y-%m-%dT%H:%M")
     dt_end = datetime.strptime(end_time, "%Y-%m-%dT%H:%M") if end_time else dt_start
