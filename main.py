@@ -88,7 +88,15 @@ def invia_whatsapp_gruppo_asincrono(messaggio: str):
     """Mette il messaggio in coda; l'invio vero avviene nel worker."""
     _wa_queue.put(messaggio)
 
-def costruisci_messaggio_whatsapp(azione, title, tipologia, dt_start, dt_end, operai_str, username, warning_msg=None):
+MARCATORE_NOTE_AUTOMATICHE = "--- NOTE DISPONIBILITÀ AUTOMATICHE ---"
+
+def _note_per_messaggio(description):
+    """Solo le note scritte dall'utente: il blocco automatico delle disponibilità è già nell'avviso di sovrapposizione."""
+    if not description:
+        return ""
+    return description.split(MARCATORE_NOTE_AUTOMATICHE)[0].strip()
+
+def costruisci_messaggio_whatsapp(azione, title, tipologia, dt_start, dt_end, operai_str, username, warning_msg=None, note=None):
     # In WhatsApp il grassetto si fa con UN asterisco (*testo*), non con due.
     operai_display = operai_str if operai_str else "Nessuno"
     testo = (
@@ -99,10 +107,12 @@ def costruisci_messaggio_whatsapp(azione, title, tipologia, dt_start, dt_end, op
     )
     if dt_end and dt_end != dt_start:
         testo += f"🏁 *Fine:* {dt_end.strftime('%d/%m/%Y %H:%M')}\n"
-    testo += (
-        f"👷 *Operai:* {operai_display}\n"
-        f"👤 *Inserito da:* {username.upper()}"
-    )
+    testo += f"👷 *Operai:* {operai_display}\n"
+    note_utente = _note_per_messaggio(note)
+    if note_utente:
+        # note su più righe: vanno sotto l'etichetta, così restano leggibili
+        testo += f"📝 *Note:*\n{note_utente}\n" if "\n" in note_utente else f"📝 *Note:* {note_utente}\n"
+    testo += f"👤 *Inserito da:* {username.upper()}"
     if warning_msg:
         testo += f"\n\n⚠️ *ATTENZIONE SOVRAPPOSIZIONE:*\n" + warning_msg.replace(" | ", "\n")
     return testo
@@ -648,7 +658,8 @@ def add_event(
     # 🚀 Messaggio WhatsApp per ogni nuovo inserimento (con avviso se c'è sovrapposizione)
     testo_messaggio = costruisci_messaggio_whatsapp(
         "Nuovo Intervento / Cantiere Aggiunto", title, tipologia,
-        dt_start, dt_end, operai_str, current_user.username, warning_msg
+        dt_start, dt_end, operai_str, current_user.username, warning_msg,
+        note=db_event.description
     )
 
     # Accoda l'invio WhatsApp in background per qualsiasi nuovo inserimento
@@ -717,7 +728,8 @@ def edit_event(
     # 🚀 Messaggio WhatsApp anche per ogni modifica (con avviso se c'è sovrapposizione)
     testo_messaggio = costruisci_messaggio_whatsapp(
         "Intervento / Cantiere Modificato", title, tipologia,
-        dt_start, dt_end, event.operai, current_user.username, warning_msg
+        dt_start, dt_end, event.operai, current_user.username, warning_msg,
+        note=event.description
     )
     background_tasks.add_task(invia_whatsapp_gruppo_asincrono, testo_messaggio)
 

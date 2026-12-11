@@ -84,6 +84,112 @@ Al primo avvio, il database crea automaticamente un utente amministratore di def
 - Finché l'utente `admin` usa la password predefinita, la dashboard mostra un avviso.
 - Prima di aggiornare da una versione precedente fai una copia di `falegnameria.db`: dopo la cifratura delle password non si può tornare indietro senza quella copia (poi eliminala, perché contiene le vecchie password in chiaro).
 
+## 📲 Notifiche WhatsApp (WAHA)
+
+Il programma scrive nel gruppo WhatsApp tramite [WAHA](https://waha.devlike.pro/):
+
+- a ogni **nuovo intervento** o **modifica**, con titolo, tipologia, date, operai, note e l'avviso se c'è una sovrapposizione;
+- ogni **venerdì** il **programma della settimana successiva**, con il link alla pagina `/settimana/...`.
+
+### Configurazione
+
+Si imposta con variabili d'ambiente: nel codice non c'è nessun segreto.
+
+| Variabile | A cosa serve | Predefinito |
+|---|---|---|
+| `WAHA_API_KEY` | chiave API di WAHA | obbligatoria |
+| `WHATSAPP_CHAT_ID` | ID del gruppo (finisce con `@g.us`) | obbligatoria |
+| `WAHA_URL` | indirizzo di WAHA | `http://localhost:3000` |
+| `WAHA_SESSION` | nome della sessione WAHA | `default` |
+| `APP_BASE_URL` | indirizzo del sito, per il link nel messaggio del venerdì (senza, il messaggio contiene il programma scritto) | vuoto |
+| `ORA_INVIO_SETTIMANALE` | ora dell'invio del venerdì | `13` |
+| `WAHA_INVIA_PDF` | `1` per allegare anche il PDF (richiede WAHA Plus) | `0` |
+| `SETTIMANA_TOKEN` | codice segreto nel link della pagina settimanale | generato e salvato in `.settimana_token` |
+
+Come impostare una variabile dipende dal terminale. Negli esempi sotto, `NOME` e `valore` vanno sostituiti:
+
+| Terminale | Comando |
+|---|---|
+| Windows, PowerShell | `$env:NOME="valore"` |
+| Windows, Prompt dei comandi (cmd) | `set NOME=valore` (senza virgolette) |
+| macOS e Linux (bash, zsh) | `export NOME="valore"` |
+
+La variabile vale solo per il terminale in cui la imposti: chiudendolo, sparisce.
+
+### 🧪 Provare le notifiche in locale (senza WAHA)
+
+`fake_waha.py` è un finto server WAHA: mostra a schermo ogni messaggio che il programma invierebbe, **senza mandare niente nel gruppo vero**. Usa solo la libreria standard di Python: non serve installare nulla. Servono **due terminali** aperti nella cartella del progetto (in VS Code: il simbolo `+` nel pannello Terminale).
+
+**Terminale 1: il finto server**
+
+| Sistema | Comando |
+|---|---|
+| Windows | `python fake_waha.py` |
+| macOS e Linux | `python3 fake_waha.py` |
+
+**Terminale 2: l'applicazione collegata al finto server**
+
+Con l'ambiente virtuale attivo (vedi "Installazione"), imposta le tre variabili e avvia il programma.
+
+*Windows, PowerShell*
+```powershell
+$env:WAHA_URL="http://127.0.0.1:3999"
+$env:WAHA_API_KEY="test"
+$env:WHATSAPP_CHAT_ID="prova@g.us"
+uvicorn main:app --reload
+```
+
+*Windows, Prompt dei comandi (cmd)*
+```bat
+set WAHA_URL=http://127.0.0.1:3999
+set WAHA_API_KEY=test
+set WHATSAPP_CHAT_ID=prova@g.us
+uvicorn main:app --reload
+```
+
+*macOS e Linux*
+```bash
+export WAHA_URL="http://127.0.0.1:3999" WAHA_API_KEY="test" WHATSAPP_CHAT_ID="prova@g.us"
+uvicorn main:app --reload
+```
+
+**Cosa provare**
+
+1. **Messaggio per un nuovo intervento:** apri `http://localhost:8000`, aggiungi un evento (con delle note) e guarda il Terminale 1: compare il messaggio com'è nel gruppo. Lo stesso vale per la modifica di un evento. Nel Terminale 2 vedi `✅ WhatsApp: sendText inviato al gruppo`.
+2. **Messaggio del venerdì, senza aspettare venerdì.** In un terzo terminale, con le stesse variabili impostate e un giorno qualsiasi della settimana da inviare (senza data usa la settimana prossima):
+
+   | Sistema | Comando |
+   |---|---|
+   | Windows | `python main.py --invia-settimana 2026-11-09` |
+   | macOS e Linux | `python3 main.py --invia-settimana 2026-11-09` |
+
+   Per vedere la versione con il link imposta prima `APP_BASE_URL` (per esempio `https://cantieri.esempio.it`); senza, il messaggio contiene il programma scritto giorno per giorno.
+3. **Invio del PDF:** imposta `WAHA_INVIA_PDF` a `1` prima del comando precedente. Il finto server mostra l'invio del file e lo salva nella cartella `fake_waha_files/`.
+4. **Errori:** prova il comportamento quando WAHA non risponde, avviando il finto server con le opzioni qui sotto.
+
+| Opzione di `fake_waha.py` | Cosa fa |
+|---|---|
+| `--port 4000` | usa un'altra porta (poi cambia anche `WAHA_URL`) |
+| `--key test` | rifiuta (errore 401) le richieste con una chiave API diversa, come il WAHA vero |
+| `--fail 2` | i primi 2 invii falliscono con errore 500: il programma riprova fino a 3 volte, e al terzo tentativo il messaggio arriva |
+| `--salva-file cartella` | dove salvare i PDF ricevuti |
+
+Per fermare il finto server premi `CTRL+C`.
+
+**Attenzione:** non usare la porta `3000` per le prove. Se hai un tunnel SSH aperto verso il server (quello della dashboard di WAHA), la porta 3000 del tuo computer arriva al WAHA vero e i messaggi finirebbero nel gruppo reale. Per questo il finto server usa la `3999`.
+
+**Problemi comuni**
+
+- *`python` non viene trovato:* su macOS e Linux usa `python3`; su Windows prova `py`.
+- *"Address already in use":* la porta 3999 è occupata. Avvia il finto server con `--port 4000` e imposta `WAHA_URL` a `http://127.0.0.1:4000`.
+- *Nel Terminale 1 non compare niente:* le variabili vanno impostate **nello stesso terminale in cui avvii il programma**. Se mancano `WAHA_API_KEY` o `WHATSAPP_CHAT_ID`, all'avvio il programma scrive un avviso e non invia nulla.
+- *`❌ Invio WhatsApp fallito`:* il finto server non è avviato, o la porta in `WAHA_URL` non coincide con quella del finto server.
+- *Compare "on_event is deprecated" lanciando `--invia-settimana`:* è solo un avviso di FastAPI, non un errore: il messaggio parte comunque.
+
+### Passare al WAHA vero
+
+Quando le prove vanno bene, in un terminale nuovo imposta le variabili vere: `WAHA_API_KEY` (la chiave generata da WAHA), `WHATSAPP_CHAT_ID` (l'ID del gruppo) e, se WAHA non gira sulla stessa macchina del programma, `WAHA_URL`. Le variabili del finto server non restano impostate.
+
 ## 📜 Licenza
 Questo progetto è distribuito sotto licenza Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0).
 È possibile consultare, modificare, forkarlo e riutilizzarlo per scopi personali o interni, ma ne è espressamente vietata la rivendita o lo sfruttamento commerciale diretto. Per ulteriori dettagli, consultare il file LICENSE.
